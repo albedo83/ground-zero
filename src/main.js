@@ -178,8 +178,8 @@ setBloom(true);
 
 // ---------- État de l'application ----------
 
-// cible de départ tirée au hasard parmi 10 grandes capitales, pour que tout le monde ne frappe pas Paris
-const START_CAPITALS = ['Paris', 'London', 'Washington D.C.', 'Moscow', 'Beijing', 'Tokyo', 'Berlin', 'Rome', 'Madrid', 'Seoul'];
+// cible de départ tirée au hasard parmi les 10 villes les plus connues, pour que tout le monde ne frappe pas Paris
+const START_CAPITALS = ['Paris', 'London', 'New York', 'Moscow', 'Tokyo', 'Beijing', 'Rome', 'Los Angeles', 'Dubai', 'Sydney'];
 const startCity = (() => {
   const name = START_CAPITALS[Math.floor(Math.random() * START_CAPITALS.length)];
   return TARGET_CITIES.find((c) => c.name.startsWith(name + ',')) || TARGET_CITIES[0];
