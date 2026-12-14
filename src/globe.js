@@ -238,6 +238,70 @@ export class Globe {
     return 0;
   }
 
+  // hauteur des toits sous la caméra et juste devant elle (vers `toward`, ECEF), -Infinity sans bâtiment :
+  // la caméra du témoin reste au-dessus du décor au lieu de traverser un immeuble ou de rester collée à un mur.
+  // Les toits sont rasterisés sur une grille locale de 240 m, refaite quand la caméra s'en éloigne.
+  obstacleHeight(lat, lon, ground, toward) {
+    const R = 120, CELL = 2, N = (2 * R) / CELL;
+    const o = new THREE.Vector3(...geodeticToEcef(lat, lon, ground));
+    let g = this._roofGrid;
+    if (!g || g.o.distanceTo(o) > 40 || g.count !== this.visibleBuildings.length) g = this._roofGrid = this.buildRoofGrid(lat, lon, o, ground, R, CELL, N);
+    const rel = new THREE.Vector3();
+    const at = (p) => {
+      rel.copy(p).sub(g.o);
+      const i = Math.floor((rel.dot(g.e) + R) / CELL), j = Math.floor((rel.dot(g.n) + R) / CELL);
+      return i >= 0 && j >= 0 && i < N && j < N ? g.h[j * N + i] : -Infinity;
+    };
+    let best = at(o);
+    const fwd = toward.clone().sub(o);
+    fwd.addScaledVector(g.u, -fwd.dot(g.u));
+    if (fwd.lengthSq() > 1) {
+      fwd.normalize();
+      for (const d of [3, 6, 10]) best = Math.max(best, at(o.clone().addScaledVector(fwd, d)));
+    }
+    return best === -Infinity ? best : g.ground + best;
+  }
+
+  buildRoofGrid(lat, lon, o, ground, R, CELL, N) {
+    const u = o.clone().normalize();
+    const e = new THREE.Vector3(-Math.sin(lon), Math.cos(lon), 0);
+    const n = u.clone().cross(e);
+    const h = new Float32Array(N * N).fill(-Infinity);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nrm = new THREE.Vector3(), t = new THREE.Vector3();
+    const loc = (v, out) => out.set(v.dot(e), v.dot(n), v.dot(u));
+    const la = new THREE.Vector3(), lb = new THREE.Vector3(), lc = new THREE.Vector3();
+    for (const bt of this.visibleBuildings) {
+      const geo = bt.mesh?.geometry;
+      if (!geo) continue;
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      if (t.copy(geo.boundingSphere.center).add(bt.mesh.position).distanceTo(o) > geo.boundingSphere.radius + R * 1.5) continue;
+      const P = geo.attributes.position.array, I = geo.index.array, off = bt.mesh.position.clone().sub(o);
+      for (let k = 0; k < I.length; k += 3) {
+        a.fromArray(P, I[k] * 3).add(off); b.fromArray(P, I[k + 1] * 3).add(off); c.fromArray(P, I[k + 2] * 3).add(off);
+        loc(a, la); loc(b, lb); loc(c, lc);
+        const x0 = Math.min(la.x, lb.x, lc.x), x1 = Math.max(la.x, lb.x, lc.x);
+        const y0 = Math.min(la.y, lb.y, lc.y), y1 = Math.max(la.y, lb.y, lc.y);
+        if (x1 < -R || x0 > R || y1 < -R || y0 > R) continue;
+        // toits seulement (face tournée vers le haut)
+        nrm.subVectors(lb, la).cross(t.subVectors(lc, la));
+        if (Math.abs(nrm.z) < 0.7 * nrm.length()) continue;
+        const top = Math.max(la.z, lb.z, lc.z);
+        const i0 = Math.max(0, Math.floor((x0 + R) / CELL)), i1 = Math.min(N - 1, Math.floor((x1 + R) / CELL));
+        const j0 = Math.max(0, Math.floor((y0 + R) / CELL)), j1 = Math.min(N - 1, Math.floor((y1 + R) / CELL));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          // centre de la cellule dans le triangle ?
+          const px = (i + 0.5) * CELL - R, py = (j + 0.5) * CELL - R;
+          const d1 = (px - lb.x) * (la.y - lb.y) - (la.x - lb.x) * (py - lb.y);
+          const d2 = (px - lc.x) * (lb.y - lc.y) - (lb.x - lc.x) * (py - lc.y);
+          const d3 = (px - la.x) * (lc.y - la.y) - (lc.x - la.x) * (py - la.y);
+          if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
+          if (top > h[j * N + i]) h[j * N + i] = top;
+        }
+      }
+    }
+    return { o, e, n, u, h, ground, count: this.visibleBuildings.length };
+  }
+
   // ---------- Sélection par frame ----------
 
   update(camera, camPos, viewportHeight) {

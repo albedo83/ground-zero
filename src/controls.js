@@ -332,7 +332,16 @@ export class EarthControls {
     // ne jamais passer sous le sol
     const g = ecefToGeodetic(pose.pos.x, pose.pos.y, pose.pos.z);
     const ground = this.globe.groundHeight(g.lat, g.lon);
-    const minH = ground + this.minClearance;
+    // près du sol, les toits comptent aussi (sous la caméra et juste devant, vers la cible) :
+    // on monte dessus d'un coup, on redescend en douceur
+    if (g.h - ground < 400) {
+      const toward = v3(geodeticToEcef(d.lat, d.lon, d.h));
+      this.roofQuery = { roof: this.globe.obstacleHeight(g.lat, g.lon, ground, toward) };
+    } else this.roofQuery = null;
+    const roof = this.roofQuery?.roof ?? -Infinity;
+    const floorTarget = Math.max(ground, roof);
+    this.floor = this.floor == null || floorTarget > this.floor ? floorTarget : this.floor + (floorTarget - this.floor) * Math.min(1, dt * 3);
+    const minH = Math.max(ground, this.floor) + this.minClearance;
     if (g.h < minH) pose.pos.copy(v3(geodeticToEcef(g.lat, g.lon, minH)));
     this.camHeight = Math.max(g.h, minH);
     this.heightAboveGround = this.camHeight - ground;
