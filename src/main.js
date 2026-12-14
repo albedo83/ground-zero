@@ -178,11 +178,39 @@ setBloom(true);
 
 // ---------- État de l'application ----------
 
-// cible de départ tirée au hasard parmi les 10 villes les plus connues, pour que tout le monde ne frappe pas Paris
+// cible de départ : la grande ville du fuseau horaire du visiteur (sans réseau ni autorisation),
+// sinon une des 10 villes les plus connues tirée au hasard
 const START_CAPITALS = ['Paris', 'London', 'New York', 'Moscow', 'Tokyo', 'Beijing', 'Rome', 'Los Angeles', 'Dubai', 'Sydney'];
+// fuseaux sans ville homonyme dans la table : la ville du pays, sinon la plus proche
+const TZ_ALIASES = Object.fromEntries(Object.entries({
+  Moscow: 'Europe/Kaliningrad Europe/Samara Europe/Volgograd Europe/Saratov Europe/Ulyanovsk Europe/Astrakhan Europe/Kirov '
+    + 'Asia/Yekaterinburg Asia/Omsk Asia/Novosibirsk Asia/Barnaul Asia/Tomsk Asia/Novokuznetsk Asia/Krasnoyarsk Asia/Irkutsk '
+    + 'Asia/Chita Asia/Yakutsk Asia/Khandyga Asia/Vladivostok Asia/Ust-Nera Asia/Magadan Asia/Sakhalin Asia/Srednekolymsk '
+    + 'Asia/Kamchatka Asia/Anadyr Europe/Helsinki Europe/Tallinn',
+  Kyiv: 'Europe/Kiev Europe/Zaporozhye Europe/Uzhgorod',
+  Warsaw: 'Europe/Minsk Europe/Vilnius Europe/Riga',
+  Berlin: 'Europe/Prague Europe/Copenhagen Europe/Oslo Europe/Stockholm',
+  Vienna: 'Europe/Budapest Europe/Bratislava Europe/Ljubljana Europe/Zagreb',
+  Istanbul: 'Europe/Athens Europe/Sofia Europe/Bucharest',
+  Madrid: 'Europe/Lisbon', London: 'Europe/Dublin', Geneva: 'Europe/Zurich', Brussels: 'Europe/Luxembourg', Nice: 'Europe/Monaco',
+  Chicago: 'America/Detroit America/Indiana/Indianapolis America/Kentucky/Louisville America/Winnipeg',
+  'Los Angeles': 'America/Phoenix America/Denver America/Boise America/Tijuana',
+  'San Francisco': 'America/Vancouver America/Anchorage Pacific/Honolulu',
+  'New York': 'America/Toronto America/Montreal',
+  'São Paulo': 'America/Argentina/Buenos_Aires America/Montevideo',
+  Beijing: 'Asia/Shanghai Asia/Chongqing Asia/Harbin Asia/Urumqi Asia/Hong_Kong Asia/Macau',
+  Mumbai: 'Asia/Kolkata Asia/Calcutta', Dubai: 'Asia/Riyadh Asia/Qatar Asia/Bahrain Asia/Muscat',
+  Sydney: 'Australia/Canberra Australia/Melbourne Australia/Brisbane Australia/Adelaide Australia/Hobart',
+}).flatMap(([city, zones]) => zones.split(' ').map((z) => [z, city])));
+const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const cityByName = (name) => TARGET_CITIES.find((c) => norm(c.name).startsWith(norm(name) + ','));
 const startCity = (() => {
-  const name = START_CAPITALS[Math.floor(Math.random() * START_CAPITALS.length)];
-  return TARGET_CITIES.find((c) => c.name.startsWith(name + ',')) || TARGET_CITIES[0];
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const local = cityByName(TZ_ALIASES[tz] || tz.split('/').pop().replace(/_/g, ' '));
+    if (local) return local;
+  } catch { /* fuseau indisponible */ }
+  return cityByName(START_CAPITALS[Math.floor(Math.random() * START_CAPITALS.length)]) || TARGET_CITIES[0];
 })();
 
 const state = {
