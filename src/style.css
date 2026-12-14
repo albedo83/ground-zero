@@ -847,10 +847,12 @@ html, body {
   padding: 12px;
 }
 
-.sci-block h4 {
+/* titres des blocs : h3 pour suivre le h2 de l'article, même rendu que l'ancien h4 */
+.about-content .sci-block h3 {
   font-size: 11px;
+  letter-spacing: normal;
   color: #ffffff;
-  margin-bottom: 6px;
+  margin: 12px 0 4px;
 }
 
 .sci-block code {

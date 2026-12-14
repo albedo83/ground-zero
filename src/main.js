@@ -178,11 +178,18 @@ setBloom(true);
 
 // ---------- État de l'application ----------
 
+// cible de départ tirée au hasard parmi 10 grandes capitales, pour que tout le monde ne frappe pas Paris
+const START_CAPITALS = ['Paris', 'London', 'Washington D.C.', 'Moscow', 'Beijing', 'Tokyo', 'Berlin', 'Rome', 'Madrid', 'Seoul'];
+const startCity = (() => {
+  const name = START_CAPITALS[Math.floor(Math.random() * START_CAPITALS.length)];
+  return TARGET_CITIES.find((c) => c.name.startsWith(name + ',')) || TARGET_CITIES[0];
+})();
+
 const state = {
   presetId: 'little-boy',
   yieldKt: 15,
   burst: 'airburst',
-  lat: 48.8584, lon: 2.2945, targetName: 'PARIS, FRANCE',
+  lat: startCity.lat, lon: startCity.lon, targetName: startCity.name.toUpperCase(),
   view: 'globe',
   strikes: 0, deaths: 0, injured: 0,
   effects: null,
