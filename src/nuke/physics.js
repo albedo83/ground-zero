@@ -237,7 +237,8 @@ export function windAt(h, wind) {
   const u = Math.min(1, Math.max(0, h / 11000));
   const speed = (3 + 19 * Math.pow(u, 0.7)) * Math.exp(-Math.max(0, h - 11000) / 14000);
   const dir = wind.baseDir + wind.veer * Math.min(1, Math.max(0, h / 12000)) - wind.veer * 0.4;
-  return [speed * Math.cos(dir), -speed * Math.sin(dir)];
+  const k = wind.k ?? 1;
+  return [k * speed * Math.cos(dir), -k * speed * Math.sin(dir)];
 }
 
 /**
@@ -286,7 +287,8 @@ export function calculateFalloutPlume(yieldKt, burstMode = 'airburst', windSpeed
  * Computes full scientific effects of a nuclear detonation of yield Y (in kilotons)
  * Based on Glasstone & Dolan (1977) scaling laws.
  */
-export function calculateNuclearEffects(yieldKt, lat = 16.49, lon = 29.21, burstMode = 'airburst') {
+// windOverride : { fromDeg (d'où vient le vent, 0 = nord, 90 = est), speedKmh } au niveau moyen du nuage ; null = vent local
+export function calculateNuclearEffects(yieldKt, lat = 16.49, lon = 29.21, burstMode = 'airburst', windOverride = null) {
   const Y = Math.max(0.001, yieldKt);
   const y13 = Math.pow(Y, 1 / 3);
   const y04 = Math.pow(Y, 0.4);
@@ -356,8 +358,18 @@ export function calculateNuclearEffects(yieldKt, lat = 16.49, lon = 29.21, burst
 
   // Retombées : portées par le vent moyen de la colonne de débris
   const wind = makeWind(lat, lon);
+  if (windOverride) {
+    // on garde le cisaillement du lieu, mais le vent moyen de la colonne prend la direction et la vitesse choisies
+    const v = windAt(cloudTopKm * 500, wind);
+    const toward = ((90 - (windOverride.fromDeg + 180)) * Math.PI) / 180;
+    wind.baseDir += toward - Math.atan2(-v[1], v[0]);
+    wind.k = Math.max(0.1, windOverride.speedKmh / 3.6) / Math.max(0.1, Math.hypot(v[0], v[1]));
+  }
   const meanV = windAt(cloudTopKm * 500, wind);
   const meanSpeed = Math.hypot(meanV[0], meanV[1]);
+  const towardDeg = (Math.atan2(-meanV[1], meanV[0]) * 180) / Math.PI;
+  wind.fromDeg = (((90 - towardDeg + 180) % 360) + 360) % 360;
+  wind.speedKmh = meanSpeed * 3.6;
   const fallout = calculateFalloutPlume(Y, burstMode, meanSpeed * 3.6, (Math.atan2(-meanV[1], meanV[0]) * 180) / Math.PI);
   // courbure de l'axe du panache : les débris tombent à travers des couches de vent différentes
   const lowV = windAt(cloudTopKm * 250, wind), highV = windAt(cloudTopKm * 750, wind);

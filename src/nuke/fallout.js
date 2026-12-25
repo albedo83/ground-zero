@@ -57,10 +57,16 @@ export class Fallout {
     });
     const v0 = level(U.k0), v1 = level(U.k1), v2 = level(U.k2);
     const in0 = smoothstep(0.0, 0.05, v0), in1 = smoothstep(0.0, 0.05, v1), in2 = smoothstep(0.0, 0.05, v2);
-    const col = mix(mix(vec3(1.0, 0.84, 0.16), vec3(1.0, 0.45, 0.06), in1), vec3(0.95, 0.09, 0.03), in0);
+    const c2 = vec3(1.0, 0.84, 0.16), c1 = vec3(1.0, 0.45, 0.06), c0 = vec3(0.95, 0.09, 0.03);
+    const fill = mix(mix(c2, c1, in1), c0, in0);
+    // contours nets à chaque palier de dose : le panache se lit comme une carte
+    const edge = (v) => smoothstep(0.0, 0.03, v).mul(float(1.0).sub(smoothstep(0.05, 0.1, v)));
+    const e2 = edge(v2), e1 = edge(v1), e0 = edge(v0);
+    const lineK = max(max(e2, e1), e0);
+    const lineCol = mix(mix(c2, c1, e1), c0, e0).mul(1.6);
     const front = float(1.0).sub(smoothstep(U.front.mul(0.92), U.front, s));
-    mat.colorNode = col;
-    mat.opacityNode = in2.mul(in1.mul(0.1).add(in0.mul(0.12)).add(0.2)).mul(front).mul(U.show);
+    mat.colorNode = mix(fill, lineCol, lineK);
+    mat.opacityNode = max(in2.mul(in1.mul(0.14).add(in0.mul(0.16)).add(0.3)), lineK.mul(0.95)).mul(front).mul(U.show);
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.matrixAutoUpdate = false;

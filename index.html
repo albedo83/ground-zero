@@ -245,9 +245,14 @@
           <div class="effect-top"><span class="effect-name"><span class="zone-dot red"></span>20 PSI BLAST</span><span class="effect-radius" id="radius-20psi">—</span></div>
           <div class="effect-desc">Total destruction — near-zero survival</div>
         </div>
+        <div class="effect-item" data-zone="radiation" role="button" tabindex="0">
+          <div class="effect-top"><span class="effect-name"><span class="zone-dot violet"></span>INITIAL RADIATION</span><span class="effect-radius" id="radius-radiation">—</span></div>
+          <div class="effect-desc">500 rem at the flash — often lethal without shelter</div>
+        </div>
         <div class="effect-item" data-zone="fallout" role="button" tabindex="0">
           <div class="effect-top"><span class="effect-name"><span class="zone-dot amber"></span>FALLOUT</span><span class="effect-radius" id="radius-fallout">—</span></div>
           <div class="effect-desc" id="fallout-desc">—</div>
+          <div class="fallout-legend hidden" id="fallout-legend" aria-label="Dose rate contours"><span><i class="fl-1"></i>1</span><span><i class="fl-10"></i>10</span><span><i class="fl-100"></i>100 rad/h</span></div>
         </div>
         <div class="effect-item" data-zone="fireball" role="button" tabindex="0">
           <div class="effect-top"><span class="effect-name"><span class="zone-dot white"></span>FIREBALL</span><span class="effect-radius" id="radius-fireball">—</span></div>
@@ -273,6 +278,20 @@
         </div>
         <div class="slider-track-wrap">
           <input type="range" id="yield-log-slider" min="0" max="1000" value="454" step="1" aria-label="Yield" aria-valuetext="15 kilotons" />
+        </div>
+      </div>
+      <div class="wind-wrap">
+        <button class="wind-box" id="wind-btn" aria-haspopup="true" aria-expanded="false" aria-controls="wind-menu" title="Wind: carries the cloud, smoke and fallout">
+          <span class="wind-title">WIND <b id="wind-mode">AUTO</b></span>
+          <span class="wind-val"><svg class="wind-arrow" id="wind-arrow" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.5 12.5 13 8 10.2 3.5 13Z" fill="currentColor"/></svg><span id="wind-readout">—</span></span>
+        </button>
+        <div id="wind-menu" class="wind-menu hidden" role="group" aria-label="Wind">
+          <p class="wind-menu-title">WIND AT CLOUD LEVEL</p>
+          <button class="wind-auto" id="wind-auto" aria-pressed="true">AUTO <span>local weather</span></button>
+          <div class="wind-rose" role="group" aria-label="Wind from"><button class="wind-dir" data-from="0" aria-pressed="false" aria-label="Wind from N" style="grid-area:n">N</button><button class="wind-dir" data-from="45" aria-pressed="false" aria-label="Wind from NE" style="grid-area:ne">NE</button><button class="wind-dir" data-from="90" aria-pressed="false" aria-label="Wind from E" style="grid-area:e">E</button><button class="wind-dir" data-from="135" aria-pressed="false" aria-label="Wind from SE" style="grid-area:se">SE</button><button class="wind-dir" data-from="180" aria-pressed="false" aria-label="Wind from S" style="grid-area:s">S</button><button class="wind-dir" data-from="225" aria-pressed="false" aria-label="Wind from SW" style="grid-area:sw">SW</button><button class="wind-dir" data-from="270" aria-pressed="false" aria-label="Wind from W" style="grid-area:w">W</button><button class="wind-dir" data-from="315" aria-pressed="false" aria-label="Wind from NW" style="grid-area:nw">NW</button><svg class="wind-arrow wind-rose-arrow" id="wind-rose-arrow" viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><path d="M8 1.5 12.5 13 8 10.2 3.5 13Z" fill="currentColor"/></svg></div>
+          <div class="wind-speed-row"><label for="wind-speed">SPEED</label><span id="wind-speed-readout">—</span></div>
+          <input type="range" id="wind-speed" min="5" max="150" step="5" value="40" aria-label="Wind speed" />
+          <p class="wind-note">Carries the mushroom cloud, the smoke and the fallout plume.</p>
         </div>
       </div>
       <div class="target-status-box" id="target-status-box" title="Fly to ground zero" role="button" tabindex="0">

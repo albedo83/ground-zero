@@ -31,7 +31,9 @@ Raccourcis : `Espace` détoner · `1-4` vues (globe, cinéma, tactique, témoin)
 | Temps | Temps réel pendant le flash et le souffle, puis accéléré « documentaire » (AUTO, jusqu'à 120×, facteur affiché en direct) ; sélecteur visible AUTO / 1× / 2× / 5× / 10×, qui clignote à la première accélération ; frise sur 30 min ou plus |
 | Dissipation | Le vent d'altitude emporte le nuage : la tige se courbe (cisaillement) et se rompt, le chapeau s'étale puis s'efface (~20–25 min) |
 | Type d'explosion | Au sol : terre aspirée, nuage sombre, tige épaisse. En altitude : nuage clair. Sur l'eau : colonne de vapeur blanche |
-| Retombées | Estimation pédagogique (WSEG-10 simplifié) : panache de débit de dose drapé sur le relief, front de dépôt, rideau de débris sous le nuage ; quasi nul en altitude |
+| Retombées | Estimation pédagogique (WSEG-10 simplifié) : panache de débit de dose drapé sur le relief (contours 1 / 10 / 100 rad/h et légende), front de dépôt, rideau de débris sous le nuage ; quasi nul en altitude |
+| Rayonnement initial | Zone ≥ 500 rem reçue au flash : anneau violet avant la frappe, puis voile et bord en pointillés au sol |
+| Vent | Vent local par défaut (vents d'ouest aux latitudes moyennes, alizés sous les tropiques, cisaillement avec l'altitude) ou direction et vitesse imposées (encart WIND) : il porte le nuage, la fumée et le panache |
 
 ## Données (0 €, appelées directement par le navigateur)
 

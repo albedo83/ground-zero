@@ -223,6 +223,7 @@ const state = {
   effects: null,
   armed: false, detonated: false, t: 0, speedMode: 'auto', paused: false,
   arrived: false, tracking: false,
+  wind: null, // null = vent local ; sinon { fromDeg, speedKmh }
   shake: 0, glare: 0, autoFactor: 1,
 };
 try {
@@ -334,7 +335,7 @@ const yieldToSlider = (y) => Math.round(((Math.log10(Math.max(0.01, Math.min(1e5
 const fmtCoords = (lat, lon) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} / ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
 
 function refresh() {
-  const e = state.effects = calculateNuclearEffects(state.yieldKt, state.lat, state.lon, state.burst);
+  const e = state.effects = calculateNuclearEffects(state.yieldKt, state.lat, state.lon, state.burst, state.wind);
   const preset = ALL_WEAPONS.find((p) => p.id === state.presetId);
   $('#report-weapon-title').textContent = `${preset ? preset.name : 'CUSTOM WARHEAD'} — ${e.yieldFormatted}`;
   const loc = state.targetName || e.casualties.cityName;
@@ -345,10 +346,12 @@ function refresh() {
   $('#radius-5psi').textContent = e.formattedRadii.blast5Psi;
   $('#radius-20psi').textContent = e.formattedRadii.blast20Psi;
   $('#radius-fireball').textContent = e.formattedRadii.fireball;
+  $('#radius-radiation').textContent = e.formattedRadii.radiation500Rem;
   $('#radius-fallout').textContent = e.fallout.active ? e.formattedRadii.fallout : 'minimal';
   $('#fallout-desc').textContent = e.fallout.active
-    ? 'Downwind plume, 1 h after the blast — shelter or evacuate'
+    ? 'Downwind plume, dose rate 1 h after the blast — shelter or evacuate'
     : 'Airburst: almost no soil lofted — try SURFACE';
+  $('#fallout-legend').classList.toggle('hidden', !e.fallout.active);
   $('#report-deaths').textContent = fmt(e.casualties.deaths);
   $('#report-injured').textContent = fmt(e.casualties.injured);
   $('#report-density').textContent = `density: ${e.casualties.densityLabel} — simplified model`;
@@ -357,6 +360,7 @@ function refresh() {
   $('#yield-log-slider').value = String(yieldToSlider(state.yieldKt));
   $('#target-status-title').textContent = loc ? `TARGET: ${loc.toUpperCase()}` : 'TARGET LOCKED';
   $('#target-status-sub').textContent = `${coords} · ${state.view === 'globe' ? 'click to dive' : 'click the ground to retarget'}`;
+  renderWind(e.wind);
   renderCounter();
   if (!state.detonated) {
     explosion.setTarget(state.lat, state.lon);
@@ -453,6 +457,56 @@ function initPresets() {
     if (!menu.classList.contains('hidden') && !e.target.closest('#weapon-menu, #preset-more')) closeWeaponMenu(false);
   });
   markPresets();
+}
+
+// ---------- Vent ----------
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const compassName = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+
+function renderWind(w) {
+  const from = Math.round(w.fromDeg), speed = Math.round(w.speedKmh);
+  const auto = !state.wind;
+  $('#wind-mode').textContent = auto ? 'AUTO' : 'SET';
+  $('#wind-readout').textContent = `from ${compassName(from)} · ${speed} km/h`;
+  // la flèche montre où le vent pousse (sous le vent)
+  for (const a of [$('#wind-arrow'), $('#wind-rose-arrow')]) a.style.transform = `rotate(${from + 180}deg)`;
+  $('#wind-auto').setAttribute('aria-pressed', String(auto));
+  document.querySelectorAll('.wind-dir').forEach((b) => b.setAttribute('aria-pressed', String(!auto && Number(b.dataset.from) === state.wind.fromDeg)));
+  $('#wind-speed').value = String(Math.round(speed / 5) * 5);
+  $('#wind-speed-readout').textContent = `${speed} km/h`;
+  $('#wind-speed').setAttribute('aria-valuetext', `${speed} kilometres per hour`);
+}
+
+function setWind(w) {
+  state.wind = w;
+  if (state.detonated) resetSim();
+  refresh();
+}
+
+{
+  const btn = $('#wind-btn'), menu = $('#wind-menu');
+  const close = (refocus) => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); };
+  btn.onclick = () => {
+    sound.playClick(1000);
+    if (menu.classList.contains('hidden')) { menu.classList.remove('hidden'); btn.setAttribute('aria-expanded', 'true'); $('#wind-auto').focus(); }
+    else close(true);
+  };
+  $('#wind-auto').onclick = () => { sound.playClick(1200); setWind(null); };
+  document.querySelectorAll('.wind-dir').forEach((b) => {
+    b.onclick = () => {
+      sound.playClick(1100);
+      setWind({ fromDeg: Number(b.dataset.from), speedKmh: state.wind?.speedKmh ?? Math.round(state.effects.wind.speedKmh) });
+    };
+  });
+  $('#wind-speed').addEventListener('input', (e) => {
+    const from = state.wind?.fromDeg ?? Math.round(state.effects.wind.fromDeg / 45) * 45 % 360;
+    setWind({ fromDeg: from, speedKmh: Number(e.target.value) });
+  });
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(true); } });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.classList.contains('hidden') && !e.target.closest('#wind-menu, #wind-btn')) close(false);
+  });
 }
 
 function closeWeaponMenu(refocus) {

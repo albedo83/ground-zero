@@ -10,7 +10,7 @@ import {
   Fn, If, Loop, Break, Discard, uniform, vec2, vec3, vec4, float, positionLocal, length, max, min, mix,
   smoothstep, clamp, exp, pow, dot, normalize, texture3D, screenCoordinate, fract, sin, cos, atan, abs, sqrt,
   attribute, viewportSharedTexture, screenUV, normalView, positionViewDirection, cameraNear, cameraFar,
-  logarithmicDepthToViewZ,
+  logarithmicDepthToViewZ, step,
 } from 'three/tsl';
 import { geodeticToEcef, ecefToGeodetic, enu } from '../geo.js';
 import { explosionTimeline } from './physics.js';
@@ -129,8 +129,8 @@ export class Explosion {
     const o = this.O;
     const r = effects.radii;
     o.rFb.value = r.fireballM; o.r20.value = r.blast20PsiM; o.r5.value = r.blast5PsiM;
-    o.rTh.value = r.thermalM; o.r1.value = r.blast1PsiM;
-    o.outer.value = Math.max(r.blast1PsiM, r.thermalM) * 1.15;
+    o.rTh.value = r.thermalM; o.r1.value = r.blast1PsiM; o.rRad.value = r.radiation500RemM;
+    o.outer.value = Math.max(r.blast1PsiM, r.thermalM, r.radiation500RemM) * 1.15;
     if (this.lat !== undefined) this.rebuildOverlayHeights();
   }
 
@@ -415,7 +415,7 @@ export class Explosion {
     geo.setIndex(idx);
 
     const O = this.O = {
-      rings: uniform(1), rFb: uniform(1), r20: uniform(1), r5: uniform(1), rTh: uniform(1), r1: uniform(1), outer: uniform(1),
+      rings: uniform(1), rFb: uniform(1), r20: uniform(1), r5: uniform(1), rTh: uniform(1), r1: uniform(1), rRad: uniform(1), outer: uniform(1),
       pulse: uniform(0),
     };
     const D = damage;
@@ -434,7 +434,7 @@ export class Explosion {
       If(O.rings.greaterThan(0.5), () => {
         const rings = [
           [O.r1, vec3(0.22, 0.91, 0.56)], [O.rTh, vec3(0.96, 0.65, 0.14)], [O.r5, vec3(1.0, 0.42, 0.09)],
-          [O.r20, vec3(1.0, 0.16, 0.22)], [O.rFb, vec3(1.0, 1.0, 1.0)],
+          [O.r20, vec3(1.0, 0.16, 0.22)], [O.rRad, vec3(0.71, 0.42, 1.0)], [O.rFb, vec3(1.0, 1.0, 1.0)],
         ];
         for (const [R, c] of rings) {
           const k = ring(R);
@@ -481,6 +481,17 @@ export class Explosion {
         const dustA = front.mul(dustZone).mul(0.6);
         col.assign(mix(col, vec3(0.5, 0.44, 0.37), dustA));
         alpha.assign(max(alpha, dustA));
+
+        // zone irradiée (rayonnement initial ≥ 500 rem, reçu au flash) : voile violet et bord en pointillés
+        const radShow = smoothstep(0.0, 0.6, t);
+        const radIn = float(1.0).sub(smoothstep(O.rRad.mul(0.985), O.rRad, r)).mul(radShow);
+        const dash = step(0.45, fract(xy.mul(160.0)));
+        const radEdge = ring(O.rRad).mul(dash).mul(radShow);
+        const violet = vec3(0.71, 0.42, 1.0);
+        col.assign(mix(col, violet, radIn.mul(0.22).mul(float(1.0).sub(alpha.mul(0.5)))));
+        alpha.assign(max(alpha, radIn.mul(0.2)));
+        col.assign(mix(col, violet.mul(1.7), radEdge));
+        alpha.assign(max(alpha, radEdge.mul(0.9)));
       });
 
       If(alpha.lessThan(0.004), () => { Discard(); });

@@ -49,6 +49,7 @@
   --orange: #ff6b18;
   --red: #ff2a38;
   --green: #38e890;
+  --violet: #b56bff;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-display: 'Space Grotesk', 'JetBrains Mono', sans-serif;
 }
@@ -536,6 +537,7 @@ html, body {
 .zone-dot.amber { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
 .zone-dot.orange { background: var(--orange); box-shadow: 0 0 8px var(--orange); }
 .zone-dot.red { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.zone-dot.violet { background: var(--violet); box-shadow: 0 0 8px var(--violet); }
 .zone-dot.white { background: #fff5cc; box-shadow: 0 0 10px #ffffff; }
 
 .effect-radius {
@@ -1394,3 +1396,59 @@ body.cinematic #fx-control-panel:focus-within { opacity: 1; }
 .ws-val { color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .target-status-box > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* vent : encart dans la barre du bas et menu de réglage (même langage que le menu OTHERS) */
+.wind-wrap { position: relative; flex: 0 0 auto; }
+.wind-box {
+  display: flex; flex-direction: column; gap: 2px; min-width: 118px; padding: 4px 8px;
+  background: transparent; border: 0; border-left: 2px solid rgba(245, 166, 35, 0.45);
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.2s;
+}
+.wind-box:hover, .wind-box[aria-expanded="true"] { border-left-color: var(--amber-bright); }
+.wind-box:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.wind-title { font-size: 9.5px; letter-spacing: 0.14em; color: var(--text-secondary); }
+.wind-title b { color: var(--amber); font-weight: 700; letter-spacing: 0.08em; margin-left: 4px; }
+.wind-val { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wind-arrow { color: var(--amber-bright); transition: transform 0.3s ease; flex: 0 0 auto; }
+.wind-menu {
+  position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 30; width: 220px;
+  background: rgba(8, 11, 16, 0.97); border: 1px solid rgba(245, 166, 35, 0.4);
+  backdrop-filter: blur(14px); padding: 10px 12px 12px;
+}
+.wind-menu-title { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; color: var(--amber-bright); margin-bottom: 8px; }
+.wind-auto {
+  width: 100%; padding: 6px 8px; margin-bottom: 10px; text-align: left; cursor: pointer;
+  background: transparent; border: 1px solid var(--panel-border); color: var(--text-primary); font: inherit; font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+}
+.wind-auto span { font-weight: 400; letter-spacing: 0; color: var(--text-secondary); margin-left: 6px; }
+.wind-auto[aria-pressed="true"] { border-color: var(--amber); background: rgba(245, 166, 35, 0.14); color: var(--amber-bright); }
+.wind-rose {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0 auto 10px; width: 150px;
+  grid-template-areas: "nw n ne" "w c e" "sw s se";
+}
+.wind-dir {
+  min-height: 28px; background: transparent; border: 1px solid var(--panel-border); color: var(--text-secondary);
+  font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
+}
+.wind-dir:hover, .wind-dir:focus-visible { border-color: var(--amber); color: var(--amber-bright); outline: none; }
+.wind-dir[aria-pressed="true"] { border-color: var(--amber-bright); background: rgba(245, 166, 35, 0.14); color: var(--amber-bright); }
+.wind-rose-arrow { grid-area: c; place-self: center; }
+.wind-speed-row { display: flex; justify-content: space-between; font-size: 9.5px; letter-spacing: 0.14em; color: var(--text-secondary); margin-bottom: 6px; }
+.wind-speed-row span { color: var(--amber); font-weight: 700; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+#wind-speed { width: 100%; accent-color: var(--amber); cursor: pointer; }
+.wind-note { margin-top: 8px; font-size: 9.5px; line-height: 1.4; color: var(--text-secondary); }
+@media (orientation: landscape) and (max-height: 520px) {
+  .wind-box { min-width: 0; padding: 2px 6px; }
+  .wind-title { font-size: 7.5px; }
+  .wind-val { font-size: 9px; }
+  .wind-menu { max-height: calc(100vh - 120px); overflow-y: auto; }
+}
+
+/* légende des paliers de retombées (mêmes couleurs que le panache au sol) */
+.fallout-legend { display: flex; gap: 10px; margin-top: 4px; font-size: 9.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.fallout-legend span { display: flex; align-items: center; gap: 4px; }
+.fallout-legend i { width: 10px; height: 6px; display: inline-block; }
+.fallout-legend .fl-1 { background: #ffd629; }
+.fallout-legend .fl-10 { background: #ff730f; }
+.fallout-legend .fl-100 { background: #f21708; }
+.fallout-legend.hidden { display: none; }
