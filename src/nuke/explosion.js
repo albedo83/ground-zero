@@ -50,6 +50,9 @@ export class Explosion {
       grid: uniform(new THREE.Vector2(1, 1)), // grille d'éclairage : demi-largeur, hauteur (m)
       shear: uniform(1),                      // étirement dû au vent : borne le saut du vide
       skin: uniform(0),                       // refroidissement de la surface de la boule de feu
+      fire: uniform(0),                       // incandescence de la tige et du chapeau (0..1)
+      gain: uniform(1),                       // inverse de l'exposition : les flammes gardent leur éclat quand l'iris se ferme
+      fill: uniform(1),                       // débouche un peu la fumée au soleil quand l'iris se ferme
       t: uniform(0),
       hob: uniform(0),
       capC: uniform(0), capMajor: uniform(1), capMinor: uniform(1), toroid: uniform(0),
@@ -208,7 +211,7 @@ export class Explosion {
     // Chaque partie n'est calculée que si le point en est proche : la poussière ne paie pas le bruit du chapeau.
     const field = (p, s, fine) => {
       const capDen = float(0.0).toVar(), stemDen = float(0.0).toVar(), surgeDen = float(0.0).toVar(), wDen = float(0.0).toVar();
-      const heat = float(0.0).toVar(), relief = float(0.0).toVar(), creases = float(0.0).toVar(), stemRelief = float(0.0).toVar();
+      const heat = float(0.0).toVar(), relief = float(0.0).toVar(), creases = float(0.0).toVar(), stemRelief = float(0.0).toVar(), stemHeat = float(0.0).toVar();
 
       If(s.cap.lessThan(U.capMinor.mul(0.64)), () => {
         // Anneau tourbillonnaire : advection poloïdale du bruit (monte au centre, retombe au bord)
@@ -255,6 +258,11 @@ export class Explosion {
           const nt = n3(vec3(qS.z, qS.y, qS.x).mul(1.4));
           ns.assign(ns.mul(0.55).add(lob(nt.b).mul(0.25)).add(nt.g.mul(0.22)));
           stemRelief.assign(ns.sub(0.5).mul(0.35));
+          // la tige aspire l'air brûlant : flammes dans les creux, volutes de fumée sombre sur les bosses
+          If(U.fire.greaterThan(0.01), () => {
+            const nf = n3(qS.mul(2.3).add(vec3(0.17, 0.61, 0.38)));
+            stemHeat.assign(float(1.0).sub(smoothstep(0.3, 0.64, ns.mul(0.5).add(nf.g.mul(0.3)).add(nf.r.mul(0.2)))));
+          });
         }
         const stemD = s.stem.sub(ns.sub(0.5).mul(U.stemR).mul(2.2));
         stemDen.assign(smoothstep(U.stemR.mul(0.1), U.stemR.mul(-0.25), stemD).mul(float(2.6).div(U.stemR)).mul(U.stemVis).mul(U.fade));
@@ -289,6 +297,7 @@ export class Explosion {
       return {
         total: sum.mul(above).toVar(),
         heat: heat.mul(capW).toVar(),
+        stemHeat: stemHeat.mul(stemDen.div(sum)).toVar(),
         dust: stemDen.add(surgeDen).div(sum).toVar(),
         wFrac: wDen.div(sum).toVar(),
         relief: relief.mul(capW).add(stemRelief.mul(stemDen.div(sum))).toVar(),
@@ -399,14 +408,24 @@ export class Explosion {
             const glowFall = float(1.0).div(float(1.0).add(dot(toC, toC).div(U.capMinor.mul(U.capMinor).mul(1.5))));
             const glow = exp(L.z.mul(-0.22)).mul(0.75).add(0.25);
             const inner = vec3(1.0, 0.42, 0.12).mul(U.bright.mul(0.6).add(U.coreFade.mul(0.35))).mul(glowFall).mul(glow);
+            // le brasier (gorge du chapeau et tige) éclaire par-dessous le chapeau, la poussière et la vapeur
+            const under = float(1.0).sub(smoothstep(-0.75, 0.35, s.dy.div(U.capMinor)));
+            const axis = s.r.div(U.capMajor.mul(0.75).add(U.capMinor.mul(0.5)));
+            const lit = under.mul(float(1.5).div(axis.mul(axis).mul(1.6).add(1.0))).mul(dot(alb, vec3(1.0))).mul(mix(0.45, 0.75, f.dust))
+              .mul(float(1.0).sub(f.stemHeat.add(f.crevice).mul(0.6))).mul(max(f.relief.mul(2.5).add(1.0), 0.2));
 
             // émission thermique
             const T = U.coreTemp.mul(float(0.45).add(f.heat.mul(0.55)));
             const hot = smoothstep(0.15, 0.9, f.heat);
             const emitI = U.bright.mul(pow(T.div(4200.0), 3.0)).add(U.coreFade.mul(3.2).mul(hot).mul(hot));
-            const emit = blackbody(T).mul(emitI).mul(hot).mul(smoothstep(950.0, 2000.0, T));
+            const emit = blackbody(T).mul(emitI).mul(hot).mul(smoothstep(950.0, 2000.0, T)).toVar();
+            // flammes : tige et fissures du chapeau, du rouge sombre au jaune selon la chaleur
+            const flames = pow(f.stemHeat, 2.2).mul(6.0).add(pow(hot, 3.0).mul(f.crevice.mul(3.0).add(0.35)));
+            const x = flames.add(lit).mul(U.fire);
+            // réponse d'une pellicule : chaque couche sature à son tour, le rouge vire à l'orange puis au jaune
+            emit.addAssign(vec3(1.0).sub(exp(vec3(2.2, 0.62, 0.08).mul(x).negate())).mul(U.gain));
 
-            const radiance = alb.mul(sunCol.mul(sunT.mul(phase).add(ms)).mul(powder).add(sky).add(inner)).add(emit);
+            const radiance = alb.mul(sunCol.mul(sunT.mul(phase).add(ms)).mul(powder).add(sky).mul(mix(U.fill, float(1.0), f.dust)).add(inner)).add(emit);
             const stepT = exp(f.total.mul(ds).negate()).toVar();
             If(tHit.equal(0.0), () => { tHit.assign(tc); });
             acc.addAssign(radiance.mul(trans).mul(float(1.0).sub(stepT)));
@@ -722,6 +741,7 @@ export class Explosion {
     U.coreTemp.value = s.coreTemp; U.bright.value = s.brightness; U.coreFade.value = s.coreFade;
     U.roll.value = t / (0.35 * s.tau + 2);
     U.skin.value = s.skin;
+    U.fire.value = s.fire;
     U.grid.value.set(Math.max(s.capMajor + s.capMinor * 1.7, s.stemR * 5), s.capC + s.capMinor * 1.7);
     // pente maximale du décalage du vent (Bézier : extrêmes au sol et au chapeau) → plus grand étirement
     const lean = 2 * Math.max(Math.hypot(s.driftCx, s.driftCz), Math.hypot(s.driftX - s.driftCx, s.driftZ - s.driftCz)) / Math.max(1, s.capC);
@@ -758,7 +778,7 @@ export class Explosion {
     // lumière du flash
     const fbPos = new THREE.Vector3().copy(this.origin).addScaledVector(this.basis.u, s.capC);
     this.light.position.copy(fbPos);
-    const flashLum = Math.max(0, s.brightness - 1.5 * s.coreFade) + 0.12 * s.coreFade;
+    const flashLum = Math.max(0, s.brightness - 1.5 * s.coreFade) + 0.12 * s.coreFade + 2.5 * s.fire;
     this.light.intensity = flashLum * 2.2e6 * Math.pow(e.yieldKt / 15, 0.5);
     this.light.distance = Math.max(e.radii.thermalM, e.radii.blast1PsiM) * 2.5;
     this.light.color.setRGB(1, 0.75 + 0.2 * Math.min(1, s.coreTemp / 6000), 0.5 + 0.45 * Math.min(1, s.coreTemp / 7000));
@@ -778,7 +798,7 @@ export class Explosion {
     damage.r5.value = e.radii.blast5PsiM;
     damage.r1.value = e.radii.blast1PsiM;
     damage.rThermal.value = e.radii.thermalM;
-    damage.glow.value = Math.min(4, Math.max(0, s.brightness - 1.5 * s.coreFade) * 0.5);
+    damage.glow.value = Math.min(4, Math.max(0, s.brightness - 1.5 * s.coreFade) * 0.5 + 1.5 * s.fire);
 
     return s;
   }

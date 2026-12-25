@@ -21,12 +21,12 @@ Raccourcis : `Espace` détoner · `1-4` vues (globe, cinéma, tactique, témoin)
 
 | Élément | Technique |
 |---|---|
-| Boule de feu → champignon | Volume raymarché (TSL, 64 pas, saut du vide) : sphère → anneau tourbillonnaire, tige, nuage de base, coquille de Wilson ; bruit Perlin-Worley 3D ; corps noir, croûte refroidie et fissures incandescentes ; ombre du soleil, occlusion et lueur interne précalculées à chaque image dans une grille 64³ ; Henyey-Greenstein ; brume aérienne |
+| Boule de feu → champignon | Volume raymarché (TSL, 64 pas, saut du vide) : sphère → anneau tourbillonnaire, tige, nuage de base, coquille de Wilson ; bruit Perlin-Worley 3D ; corps noir, croûte refroidie et fissures incandescentes, tige en feu et chapeau éclairé par-dessous (durée du brasier allongée exprès) ; ombre du soleil, occlusion et lueur interne précalculées à chaque image dans une grille 64³ ; Henyey-Greenstein ; brume aérienne |
 | Chronologie | `src/nuke/physics.js` (Glasstone & Dolan) : rayon de boule de feu, montée flottante, sommet du nuage, front de choc Sedov → Mach 1 |
 | Onde de choc | Coquille qui réfracte l'image (`viewportSharedTexture`), front de poussière au sol |
 | Ville | Bâtiments rasés/inclinés au passage du front selon la surpression, vaporisés dans la boule de feu, carbonisés, incendies aux étages bas |
 | Incendies | Particules GPU : colonnes de fumée noire poussées par le vent, flammes HDR et braises ; foyers répartis dans la zone thermique sur la terre ferme (masque eau OpenFreeMap), embrasement sur ~10 min |
-| Caméra | Flash qui sature, iris automatique, bloom HDR, grain/vignette, tremblement à l'arrivée du souffle, bandes cinéma |
+| Caméra | Flash qui sature, iris automatique réglé sur le brasier (le ciel s'assombrit tant qu'il brûle), lueur dans l'air, bloom HDR, grain/vignette, tremblement à l'arrivée du souffle, bandes cinéma |
 | Son | Flash immédiat, boom retardé par la distance réelle (≈ 340 m/s), grondement filtré selon la surpression reçue |
 | Temps | Temps réel pendant le flash et le souffle, puis accéléré « documentaire » (AUTO, jusqu'à 120×, facteur affiché en direct) ; sélecteur visible AUTO / 1× / 2× / 5× / 10×, qui clignote à la première accélération ; frise sur 30 min ou plus |
 | Dissipation | Le vent d'altitude emporte le nuage : la tige se courbe (cisaillement) et se rompt, le chapeau s'étale puis s'efface (~20–25 min) |

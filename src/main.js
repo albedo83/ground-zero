@@ -2,7 +2,7 @@ import { pickRenderer, switchRenderer, watchDevice, markStarted, setBackend } fr
 import * as THREE from 'three/webgpu';
 import {
   positionView, normalize, cross, length, dot, clamp, pow, vec3, vec2, vec4, uniform, float, pass, screenUV, screenSize,
-  fract, sin, mix, exp, abs, max, select, positionWorld, output, Fn,
+  fract, sin, mix, exp, abs, max, select, positionWorld, output, Fn, smoothstep, logarithmicDepthToViewZ,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Globe } from './globe.js';
@@ -150,6 +150,16 @@ const sound = new NuclearSoundEngine();
 const volTex = volumePass.getTextureNode('output');
 const px = vec2(1.0).div(screenSize.mul(uVolScale));
 const tap = (dx, dy, w) => volTex.sample(screenUV.add(px.mul(vec2(dx, dy)))).mul(w);
+// lueur du brasier dans l'air, derrière le nuage : ellipse étalée le long de l'horizon (position et taille à l'écran)
+const uGlowPos = uniform(new THREE.Vector2());
+const uGlowSize = uniform(new THREE.Vector2(1, 1));
+const uGlow = uniform(0);
+const glowD = length(screenUV.sub(uGlowPos).div(uGlowSize));
+// l'air ne luit que sur la distance vue : rien devant un immeuble proche, tout au niveau du brasier
+const uGlowDepth = uniform(new THREE.Vector3(1, 1, 1)); // near, far, distance du brasier
+const seenK = logarithmicDepthToViewZ(scenePass.getTextureNode('depth').sample(screenUV).r, uGlowDepth.x, uGlowDepth.y).negate().div(uGlowDepth.z);
+const airGlowK = exp(glowD.mul(-2.4)).mul(uGlow).mul(smoothstep(0.05, 1.0, seenK)).toVar();
+const airGlow = mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.55, 0.14), exp(glowD.mul(-1.8))).mul(explosion.U.gain);
 const volume = tap(0, 0, 0.25)
   .add(tap(1, 0, 0.125)).add(tap(-1, 0, 0.125)).add(tap(0, 1, 0.125)).add(tap(0, -1, 0.125))
   .add(tap(1, 1, 0.0625)).add(tap(-1, 1, 0.0625)).add(tap(1, -1, 0.0625)).add(tap(-1, -1, 0.0625));
@@ -163,7 +173,10 @@ function finalOutput(withBloom) {
   const uv = screenUV;
   const grain = fract(sin(uv.x.mul(12.9898).add(uv.y.mul(78.233)).add(uTime.mul(17.13))).mul(43758.5453)).sub(0.5);
   const vig = float(1).sub(pow(length(uv.sub(0.5)).mul(1.25), 2.4).mul(0.3));
-  let col = withBloom ? composite.add(bloomPass.rgb) : composite;
+  // la lueur remplace la lumière du ciel au lieu de s'y ajouter (bleu + orange = mauve), et reste hors du bloom
+  const glow = airGlowK.mul(float(1).sub(volume.a));
+  const lit = sceneColor.rgb.mul(float(1).sub(volume.a)).mul(float(1).sub(glow)).add(airGlow.mul(glow)).add(volume.rgb);
+  let col = withBloom ? lit.add(bloomPass.rgb) : lit;
   col = col.mul(mix(float(1), vig, uFilm)).add(grain.mul(0.012).mul(uFilm));
   // la caméra sature : le flash blanchit l'image
   return mix(col, vec3(1.6, 1.45, 1.25), uFlashTint);
@@ -779,6 +792,7 @@ function resetSim() {
   document.body.classList.remove('detonating');
   renderer.toneMappingExposure = 1;
   uFlashTint.value = 0;
+  uGlow.value = 0;
 }
 
 let alertTimer = null;
@@ -1077,12 +1091,25 @@ renderer.setAnimationLoop(() => {
     $('#thermal-flash-overlay').style.opacity = String(Math.min(flashCap, flash * 0.95));
     uFlashTint.value = Math.min(reduceMotion.matches ? 0.3 : 0.85, flash * 0.9);
 
-    // iris automatique : la boule de feu éblouit, le décor s'assombrit puis récupère
-    // seul le flash (pas la lueur lente du nuage) ferme l'iris, qui se rouvre en ~1 s
+    // iris automatique : la boule de feu éblouit, puis la pose reste réglée sur le brasier comme sur les photos
+    // d'essais : le ciel vire au noir tant qu'il brûle (moins en vue tactique, qui doit rester lisible)
     const flashLum = Math.max(0, s.brightness - 1.5 * s.coreFade);
-    const glareTarget = Math.min(6, flashLum * Math.min(1, (s.fireballR * 6) / dist) * facing);
+    const fireK = s.fire * Math.min(1, ((s.capMajor + s.capMinor) * 30) / dist) * facing;
+    const flashK = Math.min(6, flashLum * Math.min(1, (s.fireballR * 6) / dist) * facing);
+    const glareTarget = Math.max(flashK, fireK * (state.view === 'tactical' ? 3 : 11));
     state.glare += (glareTarget - state.glare) * Math.min(1, dt * (glareTarget > state.glare ? 20 : 2.5));
     renderer.toneMappingExposure = 1 / (1 + state.glare * 0.6);
+    explosion.U.gain.value = 1 / renderer.toneMappingExposure;
+    explosion.U.fill.value = explosion.U.gain.value ** 0.35;
+    const hearth = projectPoint(gz.addScaledVector(explosion.basis.u, s.capC * 0.45), camPos);
+    if (hearth) {
+      const focal = window.innerHeight / (2 * Math.tan(d2r(camera.fov) / 2));
+      const w = (((s.capMajor + s.capMinor) * 3.4) / hearth.depth) * focal;
+      uGlowDepth.value.set(camera.near, camera.far, hearth.depth);
+      uGlowPos.value.set(hearth.x / window.innerWidth, hearth.y / window.innerHeight);
+      uGlowSize.value.set(w / window.innerWidth, (w * 0.36) / window.innerHeight);
+    }
+    uGlow.value = hearth ? Math.min(1, s.fire * 1.3) * 0.7 : 0;
 
     // arrivée du souffle sur l'observateur
     if (!state.arrived && s.shockRadiusM >= groundDist && state.t > 0.05) {

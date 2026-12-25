@@ -561,7 +561,10 @@ export function explosionTimeline(effects, tSec) {
   else coreTemp = 1300 + 4100 * Math.exp(-(t - tR) / (3.5 * tR)) + 900 * Math.exp(-(t - tR) / 25);
   const coreFade = Math.exp(-Math.max(0, t - tR) / (1.6 * tau + 20));
   // la surface refroidit avant le cœur : une croûte de fumée se forme sur la boule de feu
-  const skin = 1 - Math.exp(-Math.max(0, t - tR) / (2 * tR + 4));
+  const skin = 1 - Math.exp(-Math.max(0, t - tR) / (3.5 * tR + 9));
+  // incandescence visible du nuage (0..1), volontairement plus longue que dans la réalité : c'est le spectacle.
+  // Elle embrase la tige et le dessous du chapeau, et c'est sur elle que la caméra règle son exposition.
+  const fire = smooth(0.3 * tR, 1.2 * tR, t) * Math.exp(-Math.max(0, t - 1.5 * tR - 16) / (20 + 3 * tR));
   const brightness = s0.flashIntensity * 60 * (t < tR ? 1 : Math.exp(-(t - tR) / (1.5 * tR))) + 1.5 * coreFade;
 
   // Après la stabilisation : le vent d'altitude emporte le nuage. La tige s'incline puis se rompt,
@@ -594,7 +597,7 @@ export function explosionTimeline(effects, tSec) {
     stemFade, fade, driftX, driftZ, driftCx, driftCz, driftM, dissipated: fade < 0.01,
     falloutFront, fallRate,
     stemTop, stemR, surgeR, surgeH, surgeDensity,
-    wilson, wilsonR, coreTemp, coreFade, skin, brightness,
+    wilson, wilsonR, coreTemp, coreFade, skin, fire, brightness,
     radiusBound, heightBound,
   };
 }
