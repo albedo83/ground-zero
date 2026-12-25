@@ -10,7 +10,7 @@ import {
   Fn, If, Loop, Break, Discard, uniform, vec2, vec3, vec4, float, positionLocal, length, max, min, mix,
   smoothstep, clamp, exp, pow, dot, normalize, texture3D, screenCoordinate, fract, sin, cos, atan, abs, sqrt,
   attribute, viewportSharedTexture, screenUV, normalView, positionViewDirection, cameraNear, cameraFar,
-  logarithmicDepthToViewZ, step,
+  logarithmicDepthToViewZ, step, select, floor, texture, uv,
 } from 'three/tsl';
 import { geodeticToEcef, ecefToGeodetic, enu } from '../geo.js';
 import { explosionTimeline } from './physics.js';
@@ -19,7 +19,7 @@ import { damage } from './damage.js';
 import { Fires } from './fires.js';
 import { Fallout } from './fallout.js';
 
-// le nombre de pas et les échantillons d'ombrage dépendent du niveau de qualité (uniformes : pas de recompilation)
+// le nombre de pas dépend du niveau de qualité (uniforme : pas de recompilation)
 
 export class Explosion {
   // volumeScene : scène dédiée au nuage (rendue à demi-résolution puis composée) ;
@@ -39,14 +39,17 @@ export class Explosion {
     this.origin = new THREE.Vector3();
     this.basis = { e: new THREE.Vector3(), u: new THREE.Vector3(), s: new THREE.Vector3() };
     this.noise = getNoiseTexture();
+    this.lightEvery = 1;  // éclairage du nuage recalculé toutes les n images
+    this.bakeCount = 0;
 
     this.U = {
       camLocal: uniform(new THREE.Vector3()),
       steps: uniform(80, 'int'),
-      shadow2: uniform(1),   // 2e échantillon d'ombre vers le soleil
-      aoOn: uniform(1),      // occlusion ambiante (échantillon vers le haut)
       camFwd: uniform(new THREE.Vector3(0, 0, -1)),
       extent: uniform(new THREE.Vector3(1, 1, 1)),
+      grid: uniform(new THREE.Vector2(1, 1)), // grille d'éclairage : demi-largeur, hauteur (m)
+      shear: uniform(1),                      // étirement dû au vent : borne le saut du vide
+      skin: uniform(0),                       // refroidissement de la surface de la boule de feu
       t: uniform(0),
       hob: uniform(0),
       capC: uniform(0), capMajor: uniform(1), capMinor: uniform(1), toroid: uniform(0),
@@ -164,72 +167,136 @@ export class Explosion {
   buildVolume() {
     const U = this.U, tex = this.noise;
     const n3 = (q) => texture3D(tex, q).level(0);
+    const lob = (n) => float(1.0).sub(abs(n.mul(2.0).sub(1.0)));
 
-    const field = Fn(([p0]) => {
-      // le vent d'altitude emporte le nuage : décalage croissant avec la hauteur (la tige s'incline)
-      const l = clamp(p0.y.div(max(U.capC, 1.0)), 0.0, 1.0);
+    // le vent d'altitude emporte le nuage : décalage croissant avec la hauteur (la tige s'incline)
+    const windOffset = (y) => {
+      const l = clamp(y.div(max(U.capC, 1.0)), 0.0, 1.0);
       const off = U.driftC.mul(l.mul(float(1.0).sub(l)).mul(2.0)).add(U.drift.mul(l.mul(l)));
-      const p = p0.sub(vec3(off.x, 0.0, off.y));
-      const r = length(p.xz);
+      return vec3(off.x, 0.0, off.y);
+    };
+
+    // Formes nues (sans bruit), dans le repère redressé du nuage
+    const shapes = (p) => {
+      const r = length(p.xz).toVar();
       const dy = p.y.sub(U.capC);
-
-      // Anneau tourbillonnaire : advection poloïdale du bruit (monte au centre, retombe au bord)
-      const pol = atan(dy, r.sub(U.capMajor));
-      const az = atan(p.z, p.x);
-      const k = U.capMinor.mul(0.28);
-      const rr = r.add(k.mul(sin(pol.sub(U.roll))));
-      const qCap = vec3(cos(az).mul(rr), p.y.add(k.mul(cos(pol.sub(U.roll)))), sin(az).mul(rr)).div(U.capMinor.mul(1.6));
-      const nc = n3(qCap.mul(0.42).add(vec3(0.0, U.age.mul(-0.004), 0.0)));
-      const nm = n3(qCap.mul(1.05).add(vec3(0.13, 0.57, 0.29)));
-      const nd = n3(qCap.mul(2.6).add(vec3(0.31, 0.17, 0.0)));
-      // « choux-fleurs » : lobes arrondis (1-|2n-1|) sur plusieurs échelles
-      const lob = (n) => float(1.0).sub(abs(n.mul(2.0).sub(1.0)));
-      const billow = nc.r.mul(0.5).add(lob(nm.b).mul(0.32)).add(nd.g.mul(0.18));
-
       const sphereD = length(vec3(p.x, dy, p.z)).sub(U.capMinor);
       const torusD = length(vec2(r.sub(U.capMajor), dy.mul(1.25))).sub(U.capMinor);
       const domeD = length(vec3(p.x, dy.sub(U.capMinor.mul(0.32)).mul(1.45), p.z)).sub(U.capMajor.mul(0.5).add(U.capMinor.mul(0.78)));
-      const capRaw = mix(sphereD, min(torusD, domeD), U.toroid);
-      const capD = capRaw.sub(billow.sub(0.45).mul(U.capMinor).mul(1.05));
-
-      // Tige aspirée
+      const cap = mix(sphereD, min(torusD, domeD), U.toroid).toVar();
       const yn = clamp(p.y.div(max(U.stemTop, 1.0)), 0.0, 1.0);
       const flare = float(1.0).add(exp(yn.mul(-6.0)).mul(1.8)).add(pow(yn, 6.0).mul(1.6));
-      const qS = vec3(p.x, p.y.sub(U.age.mul(U.stemR).mul(0.35)), p.z).div(U.stemR.mul(3.0));
-      const ns = n3(qS.mul(0.6).add(vec3(0.5, 0.0, 0.2))).r.mul(0.65).add(n3(vec3(qS.z, qS.y, qS.x).mul(1.4)).b.mul(0.35));
-      const stemD = max(r.sub(U.stemR.mul(flare)), max(p.y.sub(U.stemTop), p.y.negate()))
-        .sub(ns.sub(0.5).mul(U.stemR).mul(1.4));
-
-      // Nuage de base (poussière) + piédestal
-      const qG = p.div(U.surgeH.mul(2.2)).add(vec3(0.0, U.age.mul(-0.01), 0.7));
-      const ng1 = n3(qG.mul(0.35));
-      const ng2 = n3(vec3(qG.z, qG.x, qG.y).mul(0.9).add(0.37));
-      const ng = ng1.r.mul(0.6).add(ng2.b.mul(0.4));
+      const stem = max(r.sub(U.stemR.mul(flare)), max(p.y.sub(U.stemTop), p.y.negate())).toVar();
       const surgeD = length(vec2(r.sub(U.surgeR.mul(0.7)).div(U.surgeR.mul(0.34).add(1.0)), p.y.div(U.surgeH.mul(1.3).add(1.0)))).sub(1.0).mul(U.surgeH);
       const pedD = length(vec2(r.div(U.stemR.mul(4.0).add(U.surgeR.mul(0.22)).add(1.0)), p.y.div(U.surgeH.mul(1.5).add(1.0)))).sub(1.0).mul(U.surgeH);
-      const groundD = min(surgeD, pedD).sub(ng.sub(0.5).mul(U.surgeH).mul(1.2));
+      const ground = min(surgeD, pedD).toVar();
+      const wilson = abs(length(vec3(p.x, p.y.sub(U.hob), p.z)).sub(U.wilsonR)).sub(U.wilsonR.mul(0.05)).toVar();
+      return { r, dy, cap, stem, ground, wilson };
+    };
+
+    // Distance garantie sans matière (formes gonflées du relief maximal du bruit) : le rayon saute le vide
+    const emptyDistance = (s) => {
+      const far = float(1e9);
+      const cap = s.cap.sub(U.capMinor.mul(0.64)).div(1.45);
+      const stem = select(U.stemVis.greaterThan(0.001), s.stem.sub(U.stemR.mul(1.25)).div(1.5), far);
+      const ground = select(U.surgeDen.greaterThan(0.001), s.ground.sub(U.surgeH.mul(1.16)), far);
+      const wilson = select(U.wilson.greaterThan(0.001), s.wilson.sub(U.wilsonR.mul(0.09)), far);
+      return min(min(cap, stem), min(ground, wilson)).div(U.shear);
+    };
+
+    // Densité. fine = false : version à 3 lectures de bruit, pour précalculer l'éclairage.
+    // Chaque partie n'est calculée que si le point en est proche : la poussière ne paie pas le bruit du chapeau.
+    const field = (p, s, fine) => {
+      const capDen = float(0.0).toVar(), stemDen = float(0.0).toVar(), surgeDen = float(0.0).toVar(), wDen = float(0.0).toVar();
+      const heat = float(0.0).toVar(), relief = float(0.0).toVar(), creases = float(0.0).toVar(), stemRelief = float(0.0).toVar();
+
+      If(s.cap.lessThan(U.capMinor.mul(0.64)), () => {
+        // Anneau tourbillonnaire : advection poloïdale du bruit (monte au centre, retombe au bord)
+        const pol = atan(s.dy, s.r.sub(U.capMajor)).sub(U.roll);
+        const k = U.capMinor.mul(0.28);
+        const rr = s.r.add(k.mul(sin(pol))).div(max(s.r, 1.0));
+        const qCap = vec3(p.x.mul(rr), p.y.add(k.mul(cos(pol))), p.z.mul(rr)).div(U.capMinor.mul(1.6)).toVar();
+        const q0 = qCap.mul(0.42).add(vec3(0.0, U.age.mul(-0.004), 0.0));
+        const q1 = qCap.mul(0.6).add(vec3(0.13, 0.57, 0.29));
+        const nc = n3(q0);
+        // « choux-fleurs » : le bruit cellulaire bombe chaque lobe et creuse un pli net entre eux
+        const big = (a, b) => a.r.mul(0.45).add(b.g.mul(0.38)).add(0.06);
+        const billow = nc.r.mul(0.45).add(0.34).toVar();
+        if (fine) {
+          const nm = n3(q1);
+          const nd = n3(qCap.mul(2.6).add(vec3(0.31, 0.17, 0.0)));
+          const ne = n3(qCap.mul(6.1).add(vec3(0.71, 0.05, 0.43)));
+          const b0 = big(nc, nm).toVar();
+          billow.assign(b0.add(nd.g.mul(0.12)).add(ne.g.mul(0.06)));
+          // creux entre les petits lobes seulement : les grandes ondulations feraient de larges taches chaudes
+          creases.assign(smoothstep(0.52, 0.27, nm.g.mul(0.5).add(nd.g.mul(0.35)).add(ne.g.mul(0.15))));
+          // pente des lobes vers le soleil : modelé fin sans évaluer le champ une deuxième fois
+          const e = U.sunDir.mul(0.09);
+          relief.assign(b0.sub(big(n3(q0.add(e.mul(0.42))), n3(q1.add(e.mul(0.6))))));
+        }
+        const capD = s.cap.sub(billow.sub(0.45).mul(U.capMinor).mul(1.05)).toVar();
+        capDen.assign(smoothstep(U.capMinor.mul(0.04), U.capMinor.mul(-0.12), capD).mul(float(9.0).div(U.capMinor)).mul(U.fade));
+        if (fine) {
+          // Chaleur : cœur profond + crevasses entre les lobes ; boule de feu entière au début
+          const depth = clamp(capD.negate().div(U.capMinor.mul(0.55)), 0.0, 1.0);
+          const throat = exp(length(vec3(p.x, p.y.sub(U.capC.sub(U.capMinor.mul(0.6))).mul(1.8), p.z)).div(U.capMinor).pow(2.0).negate().mul(1.6));
+          const capHeat = depth.mul(0.7).add(creases.mul(0.6)).add(throat.mul(0.6)).add(float(1.0).sub(U.toroid).mul(0.9));
+          // la peau refroidit la première : croûte de fumée sombre, fissures encore incandescentes
+          const skin = mix(float(1.0), clamp(creases.mul(throat.mul(0.6).add(0.95)).add(depth.mul(0.45)).add(0.06), 0.0, 1.0), U.skin);
+          heat.assign(capHeat.mul(skin));
+        }
+      });
+
+      // Tige aspirée
+      If(U.stemVis.greaterThan(0.001).and(s.stem.lessThan(U.stemR.mul(1.25))), () => {
+        const qS = vec3(p.x, p.y.mul(0.6).sub(U.age.mul(U.stemR).mul(0.35)), p.z).div(U.stemR.mul(3.0)).toVar();
+        const ns = n3(qS.mul(0.6).add(vec3(0.5, 0.0, 0.2))).r.toVar();
+        if (fine) {
+          const nt = n3(vec3(qS.z, qS.y, qS.x).mul(1.4));
+          ns.assign(ns.mul(0.55).add(lob(nt.b).mul(0.25)).add(nt.g.mul(0.22)));
+          stemRelief.assign(ns.sub(0.5).mul(0.35));
+        }
+        const stemD = s.stem.sub(ns.sub(0.5).mul(U.stemR).mul(2.2));
+        stemDen.assign(smoothstep(U.stemR.mul(0.1), U.stemR.mul(-0.25), stemD).mul(float(2.6).div(U.stemR)).mul(U.stemVis).mul(U.fade));
+      });
+
+      // Nuage de base (poussière) + piédestal
+      If(U.surgeDen.greaterThan(0.001).and(s.ground.lessThan(U.surgeH.mul(1.16))), () => {
+        const qG = p.div(U.surgeH.mul(2.2)).add(vec3(0.0, U.age.mul(-0.01), 0.7));
+        // une échelle liée au rayon casse la répétition du bruit sur les grands nuages
+        const wide = n3(p.div(U.surgeR.mul(1.15).add(1.0)).add(vec3(0.23, 0.0, 0.61))).toVar();
+        const ng = wide.r.mul(0.5).add(0.25).toVar();
+        if (fine) {
+          const nh = n3(qG.mul(0.31).add(wide.xyz.mul(0.55)));
+          ng.assign(wide.r.mul(0.4).add(nh.r.mul(0.35)).add(n3(vec3(qG.z, qG.x, qG.y).mul(0.83).add(wide.zxy.mul(0.4))).b.mul(0.25)));
+        }
+        const groundD = s.ground.sub(ng.sub(0.5).mul(U.surgeH).mul(1.7));
+        surgeDen.assign(smoothstep(U.surgeH.mul(0.3), U.surgeH.mul(-0.6), groundD).mul(float(0.55).div(U.surgeH)).mul(U.surgeDen));
+      });
+
+      const above = smoothstep(-2.0, 6.0, p.y);
+      if (!fine) return { total: capDen.add(stemDen).add(surgeDen).mul(above) };
 
       // Coquille de condensation de Wilson
-      const wd = abs(length(vec3(p.x, p.y.sub(U.hob), p.z)).sub(U.wilsonR)).sub(U.wilsonR.mul(0.05))
-        .sub(nd.b.sub(0.5).mul(U.wilsonR).mul(0.12));
+      If(U.wilson.greaterThan(0.001).and(s.wilson.lessThan(U.wilsonR.mul(0.09))), () => {
+        const nw = n3(p.div(U.wilsonR.mul(0.6)).add(vec3(0.31, 0.17, 0.0))).b;
+        const wd = s.wilson.sub(nw.sub(0.5).mul(U.wilsonR).mul(0.12));
+        wDen.assign(smoothstep(U.wilsonR.mul(0.02), U.wilsonR.mul(-0.03), wd).mul(float(0.9).div(U.wilsonR.mul(0.1))).mul(U.wilson));
+      });
 
-      const capDen = smoothstep(U.capMinor.mul(0.04), U.capMinor.mul(-0.12), capD).mul(float(9.0).div(U.capMinor));
-      const stemDen = smoothstep(U.stemR.mul(0.1), U.stemR.mul(-0.25), stemD).mul(float(2.6).div(U.stemR)).mul(U.stemVis);
-      const surgeDen = smoothstep(U.surgeH.mul(0.3), U.surgeH.mul(-0.6), groundD).mul(float(0.55).div(U.surgeH)).mul(U.surgeDen);
-      const wDen = smoothstep(U.wilsonR.mul(0.02), U.wilsonR.mul(-0.03), wd).mul(float(0.9).div(U.wilsonR.mul(0.1))).mul(U.wilson);
-      const above = smoothstep(-2.0, 6.0, p.y);
-      const total = capDen.add(stemDen).mul(U.fade).add(surgeDen).add(wDen).mul(above);
+      const sum = max(capDen.add(stemDen).add(surgeDen).add(wDen), 1e-9).toVar();
+      const capW = capDen.div(sum).toVar();
+      return {
+        total: sum.mul(above).toVar(),
+        heat: heat.mul(capW).toVar(),
+        dust: stemDen.add(surgeDen).div(sum).toVar(),
+        wFrac: wDen.div(sum).toVar(),
+        relief: relief.mul(capW).add(stemRelief.mul(stemDen.div(sum))).toVar(),
+        crevice: creases.mul(capW).toVar(),
+      };
+    };
 
-      // Chaleur : cœur profond + crevasses entre les lobes ; boule de feu entière au début
-      const depth = clamp(capD.negate().div(U.capMinor.mul(0.55)), 0.0, 1.0);
-      const crevice = clamp(float(1.3).sub(billow.mul(1.9)), 0.0, 1.0);
-      const throat = exp(length(vec3(p.x, p.y.sub(U.capC.sub(U.capMinor.mul(0.6))).mul(1.8), p.z)).div(U.capMinor).pow(2.0).negate().mul(2.5));
-      const capHeat = depth.mul(0.7).add(crevice.mul(crevice).mul(0.55)).add(throat.mul(0.6)).add(float(1.0).sub(U.toroid).mul(0.9));
-      const heat = capHeat.mul(capDen.div(max(total, 1e-6)));
-      const dust = stemDen.add(surgeDen).div(max(total, 1e-6));
-      const wFrac = wDen.div(max(total, 1e-6));
-      return vec4(total, heat, dust, wFrac);
-    });
+    const lightAt = this.buildLightAtlas(windOffset, shapes, field);
 
     // Corps noir approché (K → RGB linéaire normalisé)
     const blackbody = Fn(([T]) => {
@@ -245,7 +312,7 @@ export class Explosion {
     const march = Fn(() => {
       const ro = U.camLocal;
       const pExit = positionLocal.mul(U.extent);
-      const rd = normalize(pExit.sub(ro));
+      const rd = normalize(pExit.sub(ro)).toVar();
       const Rb = U.extent.x, Hb = U.extent.y;
 
       // intersection rayon / cylindre englobant
@@ -267,91 +334,92 @@ export class Explosion {
       tFar.assign(min(tFar, tScene));
       If(tFar.lessThanEqual(tNear), () => { Discard(); });
 
-      const span = tFar.sub(tNear);
-      const ds = span.div(float(U.steps));
       // décalage de départ en bruit blanc (hash de D. Hoskins) : un motif structuré, une fois la passe
       // agrandie depuis sa basse résolution, devenait une grille de points visible ; le bruit blanc se lisse
       const h3 = fract(vec3(screenCoordinate.x, screenCoordinate.y, screenCoordinate.x).mul(0.1031)).toVar();
       h3.addAssign(dot(h3, vec3(h3.y, h3.z, h3.x).add(33.33)));
-      const jitter = fract(h3.x.add(h3.y).mul(h3.z));
-      const tc = tNear.add(ds.mul(jitter)).toVar();
+      const jitter = fract(h3.x.add(h3.y).mul(h3.z)).toVar();
 
-      const sun = normalize(U.sunDir);
+      const sun = U.sunDir;
       const cosT = dot(rd, sun);
-      const phase = mix(hg(cosT, -0.25), hg(cosT, 0.55), 0.65).mul(4.0 * Math.PI);
+      const phase = mix(hg(cosT, -0.25), hg(cosT, 0.55), 0.65).mul(4.0 * Math.PI).toVar();
       // diffusion multiple (Wrenninge 2013, repris par Frostbite) : octaves de moins en moins atténuées,
       // de poids et d'anisotropie décroissants ; sans elle un nuage épais ressemble à de la fumée noire
-      const msPhase = [0.5, 0.25, 0.125].map((k) => mix(hg(cosT, -0.25 * k), hg(cosT, 0.55 * k), 0.65).mul(4.0 * Math.PI));
+      const msPhase = [0.5, 0.25, 0.125].map((k) => mix(hg(cosT, -0.25 * k), hg(cosT, 0.55 * k), 0.65).mul(4.0 * Math.PI).toVar());
       // lumière du ciel (par le haut) et rebond du sol éclairé par le soleil (par le bas)
       const groundLit = clamp(sun.y, 0.0, 1.0).mul(0.9).add(0.1);
-      const shadowStep = max(U.capMinor.mul(0.22), 15.0);
+
+      // albédo : NO₂ brun-rouge qui blanchit avec la condensation, poussière, vapeur blanche
+      // explosion au sol : la terre aspirée assombrit tout le nuage ; sur l'eau : vapeur blanche
+      const capLate = mix(vec3(0.54, 0.52, 0.51), vec3(0.33, 0.3, 0.28), U.dirty);
+      const capEarly = mix(vec3(0.27, 0.19, 0.14), vec3(0.15, 0.115, 0.09), U.dirty);
+      const capDry = mix(capEarly, capLate, smoothstep(30.0, 180.0, U.t));
+      const capAlb = mix(capDry, vec3(0.6, 0.62, 0.66), U.water.mul(smoothstep(4.0, 40.0, U.t))).toVar();
+      const dustAlb = mix(mix(vec3(0.34, 0.3, 0.26), vec3(0.2, 0.17, 0.14), U.dirty), vec3(0.58, 0.6, 0.64), U.water).toVar();
+      const sunCol = vec3(1.75, 1.56, 1.3);
 
       const acc = vec3(0.0).toVar();
       const trans = float(1.0).toVar();
-      const fbCenter = vec3(0.0, U.capC, 0.0);
+      const tHit = float(0.0).toVar();
+      const tc = tNear.add(tFar.sub(tNear).div(float(U.steps)).mul(jitter).mul(0.5)).toVar();
 
-      Loop({ start: 0, end: U.steps, type: 'int' }, () => {
-        If(trans.lessThan(0.008), () => { Break(); });
-        const p = ro.add(rd.mul(tc));
-        const f = field(p);
-        const sigma = f.x;
-        If(sigma.greaterThan(1e-5), () => {
-          // auto-ombrage : 2 échantillons vers le soleil
-          const s1 = field(p.add(sun.mul(shadowStep))).x;
-          const od = s1.mul(shadowStep).mul(1.6).toVar();
-          If(U.shadow2.greaterThan(0.5), () => {
-            const s2 = field(p.add(sun.mul(shadowStep.mul(3.0)))).x;
-            od.assign(s1.mul(shadowStep).add(s2.mul(shadowStep.mul(2.0))));
+      Loop({ start: 0, end: U.steps, type: 'int' }, ({ i }) => {
+        If(trans.lessThan(0.015).or(tc.greaterThanEqual(tFar)), () => { Break(); });
+        const p0 = ro.add(rd.mul(tc)).toVar();
+        const p = p0.sub(windOffset(p0.y)).toVar();
+        const s = shapes(p);
+        // pas fin dans le chapeau, plus large dans la poussière diffuse ; il s'allonge quand le nuage devient
+        // opaque, et juste assez pour que le budget couvre le reste du rayon
+        const grain = select(s.cap.lessThan(U.capMinor.mul(0.64)), U.capMinor.mul(0.05),
+          max(U.capMinor.mul(0.05), select(s.stem.lessThan(U.stemR.mul(1.25)), U.stemR.mul(0.16), U.surgeH.mul(0.3))));
+        const ds = min(max(max(grain, tc.mul(0.0008)).mul(float(2.2).sub(trans.mul(1.2))), tFar.sub(tc).div(float(U.steps.sub(i)))), tFar.sub(tc)).toVar();
+        const gap = emptyDistance(s).toVar();
+        If(gap.greaterThan(0.0), () => {
+          tc.addAssign(gap.add(ds.mul(jitter.mul(0.7).add(0.3))));
+        }).Else(() => {
+          const f = field(p, s, true);
+          If(f.total.greaterThan(1e-7), () => {
+            const L = lightAt(p).toVar();       // épaisseurs optiques vers : soleil, ciel, boule de feu
+            const od = max(L.x.sub(f.relief.mul(4.5)), 0.0).toVar();
+            const sunT = exp(od.negate());
+            const ms = exp(od.mul(-0.5)).mul(0.5).mul(msPhase[0])
+              .add(exp(od.mul(-0.25)).mul(0.25).mul(msPhase[1]))
+              .add(exp(od.mul(-0.125)).mul(0.125).mul(msPhase[2])).mul(0.75);
+            // occlusion : matière au-dessus, et creux entre les lobes
+            const ao = exp(L.y.mul(-0.55)).mul(0.75).add(0.25).mul(float(1.0).sub(f.crevice.mul(0.4)));
+            const powder = float(1.0).sub(exp(f.total.mul(ds).mul(-2.0)).mul(0.6));
+
+            const alb = mix(mix(capAlb, dustAlb, f.dust), vec3(0.95, 0.96, 1.0), f.wFrac);
+            const hgt = clamp(p.y.div(max(U.capC.add(U.capMinor), 1.0)), 0.0, 1.0);
+            const sky = mix(vec3(0.2, 0.25, 0.33), vec3(0.34, 0.45, 0.62), hgt).mul(ao)
+              .add(vec3(0.2, 0.18, 0.15).mul(groundLit).mul(float(1.0).sub(hgt.mul(0.7))));
+
+            // la boule de feu éclaire la fumée de l'intérieur, à travers la matière traversée
+            const toC = p.sub(vec3(0.0, U.capC, 0.0));
+            const glowFall = float(1.0).div(float(1.0).add(dot(toC, toC).div(U.capMinor.mul(U.capMinor).mul(1.5))));
+            const glow = exp(L.z.mul(-0.22)).mul(0.75).add(0.25);
+            const inner = vec3(1.0, 0.42, 0.12).mul(U.bright.mul(0.6).add(U.coreFade.mul(0.35))).mul(glowFall).mul(glow);
+
+            // émission thermique
+            const T = U.coreTemp.mul(float(0.45).add(f.heat.mul(0.55)));
+            const hot = smoothstep(0.15, 0.9, f.heat);
+            const emitI = U.bright.mul(pow(T.div(4200.0), 3.0)).add(U.coreFade.mul(3.2).mul(hot).mul(hot));
+            const emit = blackbody(T).mul(emitI).mul(hot).mul(smoothstep(950.0, 2000.0, T));
+
+            const radiance = alb.mul(sunCol.mul(sunT.mul(phase).add(ms)).mul(powder).add(sky).add(inner)).add(emit);
+            const stepT = exp(f.total.mul(ds).negate()).toVar();
+            If(tHit.equal(0.0), () => { tHit.assign(tc); });
+            acc.addAssign(radiance.mul(trans).mul(float(1.0).sub(stepT)));
+            trans.mulAssign(stepT);
           });
-          const sunT = exp(od.negate());
-          const ms = exp(od.mul(-0.5)).mul(0.5).mul(msPhase[0])
-            .add(exp(od.mul(-0.25)).mul(0.25).mul(msPhase[1]))
-            .add(exp(od.mul(-0.125)).mul(0.125).mul(msPhase[2])).mul(0.75);
-          // occlusion ambiante : densité au-dessus de l'échantillon
-          const ao = float(1.0).sub(sunT.oneMinus().mul(0.35)).toVar();
-          If(U.aoOn.greaterThan(0.5), () => {
-            const sUp = field(p.add(vec3(0.0, shadowStep.mul(2.0), 0.0))).x;
-            ao.assign(exp(sUp.mul(shadowStep).mul(-1.6)).mul(0.75).add(0.25));
-          });
-          const powder = float(1.0).sub(exp(sigma.mul(ds).mul(-2.0)).mul(0.6));
-
-          // albédo : NO₂ brun-rouge qui blanchit avec la condensation, poussière, vapeur blanche
-          // explosion au sol : la terre aspirée assombrit tout le nuage ; sur l'eau : vapeur blanche
-          const capLate = mix(vec3(0.62, 0.6, 0.6), vec3(0.33, 0.3, 0.28), U.dirty);
-          const capEarly = mix(vec3(0.27, 0.19, 0.14), vec3(0.15, 0.115, 0.09), U.dirty);
-          const capDry = mix(capEarly, capLate, smoothstep(30.0, 180.0, U.t));
-          const capAlb = mix(capDry, vec3(0.78, 0.8, 0.84), U.water.mul(smoothstep(4.0, 40.0, U.t)));
-          const dustAlb = mix(mix(vec3(0.34, 0.3, 0.26), vec3(0.2, 0.17, 0.14), U.dirty), vec3(0.86, 0.88, 0.92), U.water);
-          const alb = mix(mix(capAlb, dustAlb, f.z), vec3(0.95, 0.96, 1.0), f.w);
-
-          const hgt = clamp(p.y.div(max(U.capC.add(U.capMinor), 1.0)), 0.0, 1.0);
-          const sky = mix(vec3(0.2, 0.25, 0.33), vec3(0.34, 0.45, 0.62), hgt).mul(ao)
-            .add(vec3(0.2, 0.18, 0.15).mul(groundLit).mul(float(1.0).sub(hgt.mul(0.7))));
-          const sunCol = vec3(2.6, 2.4, 2.1);
-
-          // la boule de feu éclaire la fumée de l'intérieur
-          const toC = p.sub(fbCenter);
-          const glowFall = float(1.0).div(float(1.0).add(dot(toC, toC).div(U.capMinor.mul(U.capMinor).mul(1.5))));
-          const inner = vec3(1.0, 0.42, 0.12).mul(U.bright.mul(0.6).add(U.coreFade.mul(0.35))).mul(glowFall);
-
-          // émission thermique
-          const T = U.coreTemp.mul(float(0.45).add(f.y.mul(0.55)));
-          const hot = smoothstep(0.15, 0.9, f.y);
-          const emitI = U.bright.mul(pow(T.div(4200.0), 3.0)).add(U.coreFade.mul(3.2).mul(hot).mul(hot));
-          const emit = blackbody(T).mul(emitI).mul(hot);
-
-          const radiance = alb.mul(sunCol.mul(sunT.mul(phase).add(ms)).mul(powder).add(sky).add(inner)).add(emit);
-          const stepT = exp(sigma.mul(ds).negate());
-          acc.addAssign(radiance.mul(trans).mul(float(1.0).sub(stepT)));
-          trans.mulAssign(stepT);
+          tc.addAssign(ds);
         });
-        tc.addAssign(ds);
       });
 
-      const alpha = float(1.0).sub(trans);
+      const alpha = select(trans.lessThan(0.015), float(1.0), float(1.0).sub(trans));
       If(alpha.lessThan(0.003), () => { Discard(); });
       // perspective aérienne ; sortie prémultipliée pour le flou et la composition
-      const haze = float(1.0).sub(exp(tNear.add(span.mul(0.3)).div(U.visibility).negate())).mul(0.85);
+      const haze = float(1.0).sub(exp(tHit.div(U.visibility).negate())).mul(0.85);
       const col = acc.mul(float(1.0).sub(haze)).add(U.hazeColor.mul(haze).mul(alpha));
       return vec4(col, alpha);
     });
@@ -372,6 +440,69 @@ export class Explosion {
     this.volumeRoot.add(mesh);
     this.volume = mesh;
     this.volumeMat = mat;
+  }
+
+  // ---------- Éclairage précalculé ----------
+
+  // Grille 64³ autour du nuage, rangée en 8×8 tranches dans une texture 2D (marche aussi en WebGL 2).
+  // Recalculée à chaque image (une sur deux aux niveaux bas) : trois épaisseurs optiques (soleil, ciel, boule de feu) que le raymarching
+  // relit en deux lectures, au lieu de réévaluer la densité trois fois à chaque pas.
+  buildLightAtlas(windOffset, shapes, field) {
+    const U = this.U, N = 64, T = 8;
+    this.lightRT = new THREE.RenderTarget(N * T, N * T, { type: THREE.HalfFloatType, depthBuffer: false });
+    const mat = new THREE.NodeMaterial();
+    mat.depthTest = mat.depthWrite = false;
+    mat.fragmentNode = Fn(() => {
+      const g = uv().mul(N * T);
+      const tile = floor(g.div(N));
+      const cell = g.sub(tile.mul(N)).div(N).mul(2.0).sub(1.0);
+      const y = tile.y.mul(T).add(tile.x).add(0.5).div(N).mul(U.grid.y);
+      const p = vec3(cell.x.mul(U.grid.x), y, cell.y.mul(U.grid.x)).toVar();
+      const world = p.add(windOffset(y)).toVar();
+      const density = (q0) => {
+        const q = q0.sub(windOffset(q0.y)).toVar();
+        return field(q, shapes(q), false).total;
+      };
+      // pas croissants : précis près du point, jusqu'à l'ombre du chapeau sur la tige et le sol
+      const toward = (dir, first, ratio, steps) => {
+        const od = float(0.0).toVar(), len = U.capMinor.mul(first).toVar(), at = float(0.0).toVar();
+        Loop({ start: 0, end: steps, type: 'int' }, () => {
+          od.addAssign(density(world.add(dir.mul(at.add(len.mul(0.5))))).mul(len));
+          at.addAssign(len);
+          len.mulAssign(ratio);
+        });
+        return od;
+      };
+      const sun = toward(U.sunDir, 0.12, 1.6, 9);
+      const sky = toward(vec3(0.0, 1.0, 0.0), 0.2, 1.9, 4);
+      const toC = vec3(0.0, U.capC, 0.0).sub(p).toVar();
+      const fire = float(0.0).toVar(), seg = length(toC).div(5.0);
+      Loop({ start: 0, end: 4, type: 'int' }, ({ i }) => {
+        const q = p.add(toC.mul(float(i).add(0.5).div(5.0))).toVar();
+        fire.addAssign(field(q, shapes(q), false).total.mul(seg));
+      });
+      return vec4(min(vec3(sun, sky, fire), vec3(40.0)), 1.0);
+    })();
+    this.lightQuad = new THREE.QuadMesh(mat);
+
+    const map = texture(this.lightRT.texture);
+    return (p) => {
+      const c = clamp(p.xz.div(U.grid.x).mul(0.5).add(0.5).mul(N), 0.5, N - 0.5).toVar();
+      const h = clamp(p.y.div(U.grid.y).mul(N).sub(0.5), 0.0, N - 1).toVar();
+      const slice = (k) => map.sample(c.add(vec2(k.mod(T), floor(k.div(T))).mul(N)).div(N * T)).level(0).xyz;
+      const k0 = floor(h).toVar();
+      return mix(slice(k0), slice(min(k0.add(1.0), N - 1)), h.sub(k0));
+    };
+  }
+
+  // à appeler juste avant le rendu de l'image
+  bakeLight(renderer) {
+    if (!this.detonated || !this.volume.visible) return;
+    if (this.bakeCount++ % this.lightEvery) return;
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.lightRT);
+    this.lightQuad.render(renderer);
+    renderer.setRenderTarget(previous);
   }
 
   // ---------- Onde de choc : coquille réfractive ----------
@@ -590,6 +721,11 @@ export class Explosion {
     U.wilson.value = s.wilson; U.wilsonR.value = Math.max(1, s.wilsonR);
     U.coreTemp.value = s.coreTemp; U.bright.value = s.brightness; U.coreFade.value = s.coreFade;
     U.roll.value = t / (0.35 * s.tau + 2);
+    U.skin.value = s.skin;
+    U.grid.value.set(Math.max(s.capMajor + s.capMinor * 1.7, s.stemR * 5), s.capC + s.capMinor * 1.7);
+    // pente maximale du décalage du vent (Bézier : extrêmes au sol et au chapeau) → plus grand étirement
+    const lean = 2 * Math.max(Math.hypot(s.driftCx, s.driftCz), Math.hypot(s.driftX - s.driftCx, s.driftZ - s.driftCz)) / Math.max(1, s.capC);
+    U.shear.value = lean / 2 + Math.sqrt(1 + lean * lean / 4);
 
     // volume englobant
     const Rb = s.radiusBound, Hb = s.heightBound;

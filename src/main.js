@@ -112,13 +112,13 @@ scene.fogNode = Fn(() => {
 })();
 
 // ---------- Niveaux de qualité ----------
-// Chaque niveau règle : résolution max, résolution et nombre de pas du nuage, ombrage du nuage,
+// Chaque niveau règle : résolution max, résolution et nombre de pas du nuage,
 // bloom, réfraction de l'onde de choc, finesse des tuiles et portée des bâtiments 3D.
 const QUALITY = {
-  low: { label: 'Low', dpr: 1, vol: 0.34, steps: 36, shadow2: 0, ao: 0, bloom: false, refraction: false, sse: 2.0, buildings: 2500, fires: 90, flakes: 300 },
-  medium: { label: 'Medium', dpr: 1.25, vol: 0.42, steps: 48, shadow2: 0, ao: 1, bloom: true, refraction: true, sse: 1.5, buildings: 4500, fires: 160, flakes: 600 },
-  high: { label: 'High', dpr: 1.5, vol: 0.5, steps: 64, shadow2: 1, ao: 1, bloom: true, refraction: true, sse: 1.25, buildings: 7000, fires: 250, flakes: 900 },
-  ultra: { label: 'Ultra', dpr: 2, vol: 0.6, steps: 80, shadow2: 1, ao: 1, bloom: true, refraction: true, sse: 1.1, buildings: 9000, fires: 360, flakes: 1400 },
+  low: { label: 'Low', dpr: 1, vol: 0.4, steps: 40, bloom: false, refraction: false, sse: 2.0, buildings: 2500, fires: 90, flakes: 300 },
+  medium: { label: 'Medium', dpr: 1.25, vol: 0.54, steps: 52, bloom: true, refraction: true, sse: 1.5, buildings: 4500, fires: 160, flakes: 600 },
+  high: { label: 'High', dpr: 1.5, vol: 0.7, steps: 64, bloom: true, refraction: true, sse: 1.25, buildings: 7000, fires: 250, flakes: 900 },
+  ultra: { label: 'Ultra', dpr: 2, vol: 0.85, steps: 80, bloom: true, refraction: true, sse: 1.1, buildings: 9000, fires: 360, flakes: 1400 },
 };
 const TIERS = ['low', 'medium', 'high', 'ultra'];
 // point de départ prudent selon la machine ; le niveau s'ajuste ensuite à la fluidité mesurée
@@ -1115,6 +1115,7 @@ renderer.setAnimationLoop(() => {
     || (state.detonated && !state.paused);
   lastSig = sig;
   if (active || now - lastRender > 250) {
+    explosion.bakeLight(renderer);
     pipeline.render();
     lastRender = now;
     if (active) { fpsFrames++; activeTime += dt; }
@@ -1151,8 +1152,7 @@ function applyQuality(tier) {
   volumePass.setResolutionScale(q.vol);
   uVolScale.value = q.vol;
   explosion.U.steps.value = q.steps;
-  explosion.U.shadow2.value = q.shadow2;
-  explosion.U.aoOn.value = q.ao;
+  explosion.lightEvery = tier === 'low' || tier === 'medium' ? 2 : 1;
   explosion.refraction = q.refraction;
   setBloom(userBloom && q.bloom);
   globe.sse = q.sse;

@@ -21,7 +21,7 @@ Raccourcis : `Espace` détoner · `1-4` vues (globe, cinéma, tactique, témoin)
 
 | Élément | Technique |
 |---|---|
-| Boule de feu → champignon | Volume raymarché (TSL, 64 pas) : sphère → anneau tourbillonnaire, tige, nuage de base, coquille de Wilson ; bruit Perlin-Worley 3D ; corps noir ; auto-ombrage + occlusion ; Henyey-Greenstein ; brume aérienne |
+| Boule de feu → champignon | Volume raymarché (TSL, 64 pas, saut du vide) : sphère → anneau tourbillonnaire, tige, nuage de base, coquille de Wilson ; bruit Perlin-Worley 3D ; corps noir, croûte refroidie et fissures incandescentes ; ombre du soleil, occlusion et lueur interne précalculées à chaque image dans une grille 64³ ; Henyey-Greenstein ; brume aérienne |
 | Chronologie | `src/nuke/physics.js` (Glasstone & Dolan) : rayon de boule de feu, montée flottante, sommet du nuage, front de choc Sedov → Mach 1 |
 | Onde de choc | Coquille qui réfracte l'image (`viewportSharedTexture`), front de poussière au sol |
 | Ville | Bâtiments rasés/inclinés au passage du front selon la surpression, vaporisés dans la boule de feu, carbonisés, incendies aux étages bas |
@@ -62,7 +62,7 @@ Relief exagéré ×2 par défaut (curseur ×1 à ×4 dans Render pipeline), avec
 ## Performances
 
 Niveaux de qualité **Ultra / High / Medium / Low** (panneau Render pipeline, *Auto* par défaut) : résolution max,
-résolution et nombre de pas du nuage, ombrage, bloom, réfraction du choc, finesse des tuiles, portée des bâtiments.
+résolution, nombre de pas et fréquence d'éclairage du nuage, bloom, réfraction du choc, finesse des tuiles, portée des bâtiments.
 En *Auto*, la résolution s'adapte en continu puis le niveau descend/remonte selon la fluidité mesurée.
 Rendu à la demande : ~4 images/s quand rien ne bouge. En 4K à résolution égale : Ultra 15 i/s → Low 69 i/s.
 
