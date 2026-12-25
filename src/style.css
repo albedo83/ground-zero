@@ -1430,6 +1430,15 @@ body.cinematic #fx-control-panel:focus-within { opacity: 1; }
   min-height: 28px; background: transparent; border: 1px solid var(--panel-border); color: var(--text-secondary);
   font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
 }
+/* placés ici et non en style="" : la CSP de production bloque les styles en ligne */
+.wind-dir[data-from="0"] { grid-area: n; }
+.wind-dir[data-from="45"] { grid-area: ne; }
+.wind-dir[data-from="90"] { grid-area: e; }
+.wind-dir[data-from="135"] { grid-area: se; }
+.wind-dir[data-from="180"] { grid-area: s; }
+.wind-dir[data-from="225"] { grid-area: sw; }
+.wind-dir[data-from="270"] { grid-area: w; }
+.wind-dir[data-from="315"] { grid-area: nw; }
 .wind-dir:hover, .wind-dir:focus-visible { border-color: var(--amber); color: var(--amber-bright); outline: none; }
 .wind-dir[aria-pressed="true"] { border-color: var(--amber-bright); background: rgba(245, 166, 35, 0.14); color: var(--amber-bright); }
 .wind-rose-arrow { grid-area: c; place-self: center; }
